@@ -1,0 +1,429 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum FileStatus {
+  PENDING
+  PARSING
+  COMPLETED
+  FAILED
+}
+
+enum MasteryLevel {
+  MASTERED
+  FUZZY
+  UNKNOWN
+}
+
+enum ReviewStatus {
+  DUE
+  OVERDUE
+  UPCOMING
+  COMPLETED
+}
+
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ReportPeriod {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum ExamAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+}
+
+enum PlatformExamSessionStatus {
+  CREATED
+  IN_PROGRESS
+  SUBMITTED
+  FINISHED
+}
+
+enum CloudQuestionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PublishedExamStatus {
+  DRAFT
+  PUBLISHED
+}
+
+model User {
+  id              String               @id @default(cuid())
+  name            String
+  email           String               @unique
+  role            UserRole             @default(STUDENT)
+  avatarUrl       String?
+  targetExam      String?
+  currentStage    String?
+  fileResources   FileResource[]
+  conversations   Conversation[]
+  messages        Message[]
+  knowledgePoints KnowledgePoint[]
+  reviewTasks     ReviewTask[]
+  englishItems    EnglishItem[]
+  questionRecords UserQuestionRecord[]
+  schoolTargets   UserSchoolTarget[]
+  learningReports LearningReport[]
+  profile         UserProfile?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+}
+
+model UserProfile {
+  userId     String   @id
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  avatar     String?
+  major      String?
+  goal       String   @default("exam")
+  studyLevel String   @default("beginner")
+  targetExam String?
+  updatedAt  DateTime @updatedAt
+}
+
+model FileResource {
+  id                         String           @id @default(cuid())
+  userId                     String
+  user                       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                      String
+  fileName                   String
+  fileType                   String
+  sizeLabel                  String?
+  status                     FileStatus       @default(PENDING)
+  summary                    String?
+  chapters                   String[]         @default([])
+  extractedKnowledgePointIds String[]         @default([])
+  conversations              Conversation[]
+  knowledgePoints            KnowledgePoint[]
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+
+  @@index([userId])
+}
+
+model Conversation {
+  id             String        @id @default(cuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileResourceId String?
+  fileResource   FileResource? @relation(fields: [fileResourceId], references: [id], onDelete: SetNull)
+  title          String
+  messages       Message[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([fileResourceId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([userId])
+  @@index([conversationId])
+}
+
+model KnowledgePoint {
+  id                 String        @id @default(cuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              String
+  subject            String
+  tags               String[]      @default([])
+  importance         Int           @default(3)
+  masteryLevel       MasteryLevel  @default(UNKNOWN)
+  sourceFileId       String?
+  sourceFile         FileResource? @relation(fields: [sourceFileId], references: [id], onDelete: SetNull)
+  relatedQuestionIds String[]      @default([])
+  nextReviewAt       DateTime?
+  summary            String?
+  reviewTasks        ReviewTask[]
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([sourceFileId])
+}
+
+model ReviewTask {
+  id               String         @id @default(cuid())
+  userId           String
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  knowledgePointId String
+  knowledgePoint   KnowledgePoint @relation(fields: [knowledgePointId], references: [id], onDelete: Cascade)
+  title            String
+  subject          String
+  stage            Int            @default(1)
+  masteryLevel     MasteryLevel   @default(UNKNOWN)
+  scheduledAt      DateTime
+  status           ReviewStatus   @default(UPCOMING)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([userId])
+  @@index([knowledgePointId])
+  @@index([scheduledAt])
+}
+
+model EnglishItem {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  term         String
+  translation  String
+  type         String
+  root         String?
+  affix        String?
+  example      String?
+  note         String?
+  masteryLevel MasteryLevel @default(UNKNOWN)
+  nextReviewAt DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([userId])
+}
+
+model Question {
+  id                       String               @id @default(cuid())
+  subject                  String
+  chapter                  String
+  difficulty               QuestionDifficulty   @default(MEDIUM)
+  type                     String
+  stem                     String
+  options                  Json
+  correctOptionIds         String[]             @default([])
+  analysis                 String
+  sourceProvider           String
+  relatedKnowledgePointIds String[]             @default([])
+  userRecords              UserQuestionRecord[]
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+
+  @@index([subject])
+  @@index([sourceProvider])
+}
+
+model UserQuestionRecord {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId        String
+  question          Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOptionIds String[] @default([])
+  isCorrect         Boolean
+  mistakeReason     String?
+  aiAnalysis        String?
+  lastAnsweredAt    DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([userId])
+  @@index([questionId])
+}
+
+model School {
+  id                String             @id @default(cuid())
+  name              String
+  region            String
+  specialties       String[]           @default([])
+  tags              String[]           @default([])
+  officialUrl       String
+  graduateUrl       String
+  admissionGuideUrl String
+  majorCatalogUrl   String
+  cutoffUrl         String
+  admissionListUrl  String
+  transferNoticeUrl String
+  tutorInfoUrl      String
+  infoUpdatedAt     DateTime
+  schoolTargets     UserSchoolTarget[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([region])
+}
+
+model UserSchoolTarget {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolId    String
+  school      School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  targetMajor String
+  priority    String
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([schoolId])
+}
+
+model LearningReport {
+  id                   String       @id @default(cuid())
+  userId               String
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  period               ReportPeriod
+  title                String
+  generatedAt          DateTime     @default(now())
+  studyHours           Float        @default(0)
+  reviewCompletionRate Float        @default(0)
+  mistakeCount         Int          @default(0)
+  englishWeaknesses    String[]     @default([])
+  masterySummary       String
+  nextSuggestions      String[]     @default([])
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@index([userId])
+  @@index([period])
+}
+
+model ExamPaper {
+  id               String        @id
+  userId           String
+  title            String
+  durationMinutes  Int
+  totalQuestions   Int
+  maxScore         Float         @default(100)
+  questionSnapshot Json
+  blueprint        Json
+  attempts         ExamAttempt[]
+  createdAt        DateTime      @default(now())
+
+  @@index([userId])
+}
+
+model ExamAttempt {
+  id          String            @id
+  paperId     String
+  paper       ExamPaper         @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  userId      String
+  status      ExamAttemptStatus @default(IN_PROGRESS)
+  startedAt   DateTime          @default(now())
+  submittedAt DateTime?
+  score       Float?
+  maxScore    Float?
+  answers     ExamAnswer[]
+
+  @@index([paperId])
+  @@index([userId])
+}
+
+model ExamAnswer {
+  id                String      @id @default(cuid())
+  attemptId         String
+  attempt           ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  paperQuestionId   String
+  questionId        String
+  selectedOptionIds String[]    @default([])
+  isCorrect         Boolean?
+  score             Float?
+  updatedAt         DateTime    @updatedAt
+
+  @@unique([attemptId, paperQuestionId])
+  @@index([attemptId])
+  @@index([questionId])
+}
+
+model PlatformExamSession {
+  id          String                    @id
+  userId      String
+  paperId     String
+  examKey     String
+  attemptId   String?
+  mode        String
+  status      PlatformExamSessionStatus @default(CREATED)
+  createdAt   DateTime                  @default(now())
+  startedAt   DateTime?
+  submittedAt DateTime?
+  finishedAt  DateTime?
+
+  @@index([userId, status])
+  @@index([paperId])
+  @@index([examKey])
+  @@index([attemptId])
+}
+
+model CloudQuestionMetadata {
+  id          String              @id @default(cuid())
+  questionId  String              @unique
+  tags        String[]            @default([])
+  status      CloudQuestionStatus @default(DRAFT)
+  createdBy   String
+  version     Int                 @default(1)
+  publishedAt DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([status])
+  @@index([createdBy])
+}
+
+model PublishedExam {
+  id          String              @id
+  paperId     String
+  teacherId   String
+  title       String
+  status      PublishedExamStatus @default(DRAFT)
+  publishedAt DateTime?
+  createdAt   DateTime            @default(now())
+
+  @@index([teacherId])
+  @@index([status])
+}
+
+model ExamLeaderboardEntry {
+  id              String   @id @default(cuid())
+  examKey         String
+  sessionId       String   @unique
+  userId          String
+  score           Float
+  maxScore        Float
+  accuracy        Float
+  durationSeconds Int
+  finishedAt      DateTime @default(now())
+
+  @@unique([examKey, userId])
+  @@index([examKey, score, accuracy, durationSeconds])
+}
+
+model ExamAnalyticsSnapshot {
+  id        String   @id @default(cuid())
+  sessionId String   @unique
+  userId    String
+  report    Json
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
