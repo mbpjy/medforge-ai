@@ -19,6 +19,7 @@ export function detectFileTypeV1(file: File) {
 
   if (ext === "pdf") return "PDF";
   if (ext === "ppt" || ext === "pptx") return "PPTX";
+  if (ext === "doc") return "DOC";
   if (ext === "docx") return "DOCX";
   if (ext === "xlsx" || ext === "xls") return "Excel";
   if (textExtensions.includes(ext)) return ext === "csv" ? "Excel" : "TXT";
@@ -54,6 +55,15 @@ function extractSlideText(xml: string) {
 
 async function fileBuffer(file: File) {
   return Buffer.from(await file.arrayBuffer());
+}
+
+function extractLegacyBinaryText(buffer: Buffer) {
+  const candidates = [buffer.toString("utf8"), buffer.toString("utf16le")]
+    .map((value) => value.replace(/[^\p{L}\p{N}\s，。；：、,.!?()（）%+\-]/gu, " "))
+    .map((value) => normalizeText(value.replace(/\s{2,}/g, " ")))
+    .filter((value) => value.length >= 20)
+    .sort((left, right) => right.length - left.length);
+  return candidates[0]?.slice(0, 50000) ?? "";
 }
 
 export async function parsePDFV1(file: File): Promise<FileParseV1Result> {
@@ -146,11 +156,31 @@ export async function parsePPTV1(file: File): Promise<FileParseV1Result> {
     console.error("[MedForge AI] PPT V1 parser partial safe mode:", error);
   }
 
+  try {
+    extractedPartialText = extractedPartialText || extractLegacyBinaryText(await fileBuffer(file));
+  } catch (error) {
+    console.error("[MedForge AI] PPT legacy binary fallback failed:", error);
+  }
+
   return {
     text: extractedPartialText || "",
     type: "PPTX",
     warning: "ppt_partial_safe_mode"
   };
+}
+
+export async function parseDOCV1(file: File): Promise<FileParseV1Result> {
+  try {
+    const text = extractLegacyBinaryText(await fileBuffer(file));
+    return {
+      text,
+      type: "DOC",
+      warning: text ? "doc_binary_text_fallback" : "doc_parse_fallback"
+    };
+  } catch (error) {
+    console.error("[MedForge AI] DOC legacy parser fallback:", error);
+    return { text: "", type: "DOC", warning: "doc_parse_fallback" };
+  }
 }
 
 export async function parseImageRawV1(file: File): Promise<FileParseV1Result> {
@@ -192,6 +222,7 @@ export async function parseFileV1(file: File): Promise<FileParseV1Result> {
 
   if (type === "PDF") return parsePDFV1(file);
   if (type === "PPTX") return parsePPTV1(file);
+  if (type === "DOC") return parseDOCV1(file);
   if (type === "图片 OCR") return parseImageRawV1(file);
   if (type === "TXT" || fileExtension(file) === "csv") return parseTextV1(file);
 

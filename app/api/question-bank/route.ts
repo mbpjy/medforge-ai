@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getQuestionBankProvider } from "@/lib/question-bank/provider";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { friendlyErrors } from "@/lib/utils/errors";
 import type { QuestionDifficulty } from "@/types";
 
@@ -31,14 +32,16 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { questionId?: string; answer?: string[]; userId?: string };
+    const body = (await request.json()) as { questionId?: string; answer?: string[] };
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ message: "请先登录" }, { status: 401 });
     const provider = getQuestionBankProvider();
 
     if (!body.questionId) {
       return NextResponse.json({ message: "缺少 questionId" }, { status: 400 });
     }
 
-    const record = await provider.submitAnswer(body.questionId, body.answer ?? [], body.userId);
+    const record = await provider.submitAnswer(body.questionId, body.answer ?? [], user.id);
     return NextResponse.json({ record });
   } catch (error) {
     console.error("[MedForge AI] submit answer api failed:", error);

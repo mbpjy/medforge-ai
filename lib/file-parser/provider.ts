@@ -4,6 +4,7 @@ import { calculateQuality, type FileQualityScore } from "@/lib/file-parser/quali
 import { detectFileTypeV1, parseFileV1, parsePDFV1, type FileParseV1Result } from "@/lib/file-parser/v1-parser";
 import { parseFileV2Safe, type FileParseV2SafeResult } from "@/lib/file-parser/v2-safe-parser";
 import { buildUnderstanding, type MedicalDocument } from "@/lib/file-parser/v3-understanding";
+import { enhanceMedicalDocument, type EnhancedMedicalEntity } from "@/lib/file-parser/medical-enhancer";
 import type { AIAnalysisResult } from "@/types";
 
 export interface ParsedFileResult {
@@ -14,6 +15,9 @@ export interface ParsedFileResult {
   safe: boolean;
   warning?: string;
   structured?: MedicalDocument;
+  medical_entities: EnhancedMedicalEntity[];
+  summary: string;
+  structured_knowledge: MedicalDocument;
   pptStructure?: StructuredPPT;
   qualityScore: FileQualityScore;
   needsEnhancement: boolean;
@@ -207,7 +211,8 @@ export async function parseImage(file: File): Promise<TextParseResult> {
 export async function parseFile(file: File): Promise<ParsedFileResult> {
   try {
     const parsed = await runUnifiedParsing(file);
-    const structured = buildUnderstanding(parsed.text);
+    const enhanced = enhanceMedicalDocument(parsed.text);
+    const structured = enhanced.structured_knowledge;
     const pptStructure = parsed.type === "PPTX" ? enhancePPTStructure(parsed.text) : undefined;
     const qualityScore = calculateQuality({
       text: parsed.text,
@@ -230,6 +235,9 @@ export async function parseFile(file: File): Promise<ParsedFileResult> {
       safe: true,
       warning,
       structured,
+      medical_entities: enhanced.medical_entities,
+      summary: enhanced.summary,
+      structured_knowledge: enhanced.structured_knowledge,
       pptStructure,
       qualityScore,
       needsEnhancement,
@@ -250,7 +258,8 @@ export async function parseFile(file: File): Promise<ParsedFileResult> {
     console.error("[MedForge AI] unified parseFile hard fallback:", error);
     const fileType = detectFileTypeV1(file);
     const text = safeFallbackText(file, fileType, "unified_parse_hard_fallback");
-    const structured = buildUnderstanding(text);
+    const enhanced = enhanceMedicalDocument(text);
+    const structured = enhanced.structured_knowledge;
     const pptStructure = fileType === "PPTX" ? enhancePPTStructure(text) : undefined;
     const qualityScore = calculateQuality({
       text,
@@ -268,6 +277,9 @@ export async function parseFile(file: File): Promise<ParsedFileResult> {
       safe: true,
       warning: "unified_parse_hard_fallback",
       structured,
+      medical_entities: enhanced.medical_entities,
+      summary: enhanced.summary,
+      structured_knowledge: enhanced.structured_knowledge,
       pptStructure,
       qualityScore,
       needsEnhancement: true,

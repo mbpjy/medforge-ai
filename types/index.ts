@@ -137,6 +137,9 @@ export interface School {
   transferNoticeUrl: string;
   tutorInfoUrl: string;
   infoUpdatedAt: string;
+  admissionScore?: number;
+  ranking?: number;
+  scoreYear?: number;
 }
 
 export interface UserSchoolTarget {

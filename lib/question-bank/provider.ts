@@ -1,6 +1,5 @@
 import { friendlyErrors } from "@/lib/utils/errors";
 import { questionRepository } from "@/repositories/QuestionRepository";
-import { userRepository } from "@/repositories/UserRepository";
 import type { Question, QuestionDifficulty, UserQuestionRecord } from "@/types";
 
 export interface QuestionFilters {
@@ -33,13 +32,13 @@ export class DatabaseQuestionBankProvider implements QuestionBankProvider {
       throw new Error(friendlyErrors.questionBankUnavailable);
     }
 
-    const user = userId ? { id: userId } : await userRepository.getOrCreateDemoUser();
+    if (!userId) throw new Error("AUTH_REQUIRED");
     const expected = [...question.correctOptionIds].sort().join(",");
     const selected = [...answer].sort().join(",");
     const isCorrect = expected === selected;
 
     return questionRepository.createRecord({
-      userId: user.id,
+      userId,
       questionId,
       selectedOptionIds: answer,
       isCorrect,

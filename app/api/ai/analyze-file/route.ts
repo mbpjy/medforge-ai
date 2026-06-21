@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { aiOrchestrator } from "@/core/engine/ai-orchestrator";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import type { UnifiedMedicalInputRequest } from "@/core/input/unified-input";
 import { getAIServiceStatus } from "@/lib/ai/provider";
 import { friendlyErrors } from "@/lib/utils/errors";
 import { fileRepository } from "@/repositories/FileRepository";
 import { knowledgeRepository } from "@/repositories/KnowledgeRepository";
 import { reviewRepository } from "@/repositories/ReviewRepository";
-import { userRepository } from "@/repositories/UserRepository";
 
 export const runtime = "nodejs";
 
@@ -40,8 +40,14 @@ function fileTitle(fileName: string) {
 
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json(
+        { success: false, text: "", summary: "", status: "error", message: "请先登录" },
+        { status: 401 }
+      );
+    }
     const payload = await readRequestPayload(request);
-    const user = await userRepository.getOrCreateDemoUser();
     const orchestrated = await aiOrchestrator.run({
       task: "analyze-file",
       userId: user.id,
@@ -53,6 +59,10 @@ export async function POST(request: Request) {
     if (!content.trim()) {
       return NextResponse.json(
         {
+          success: false,
+          text: "",
+          summary: "没有可分析文本。",
+          status: "error",
           step: "done",
           progress: 100,
           message: "未提取到可分析文本，已安全结束上传流程。",
@@ -65,7 +75,7 @@ export async function POST(request: Request) {
           },
           knowledgePoints: [],
           reviewTasks: [],
-          status: orchestrated.status
+          aiStatus: orchestrated.status
         },
         { status: 200 }
       );
@@ -104,6 +114,10 @@ export async function POST(request: Request) {
     const reviewTasks = await reviewRepository.createPlanForKnowledgePoints(savedKnowledgePoints);
 
     return NextResponse.json({
+      success: true,
+      text: content,
+      summary: analysis.summary,
+      status: "uploaded",
       step: "done",
       progress: 100,
       message: "文件上传、解析、医学理解与 AI 分析已完成。",
@@ -121,18 +135,25 @@ export async function POST(request: Request) {
             chapters: parsedFile.chapters,
             textLength: parsedFile.text.length,
             structured: parsedFile.structured,
+            medical_entities: parsedFile.medical_entities,
+            summary: parsedFile.summary,
+            structured_knowledge: parsedFile.structured_knowledge,
             qualityScore: parsedFile.qualityScore,
             needsEnhancement: parsedFile.needsEnhancement,
             needsDeepSeekRepair: parsedFile.needsDeepSeekRepair
           }
         : undefined,
-      status: orchestrated.status
+      aiStatus: orchestrated.status
     });
   } catch (error) {
     console.error("[MedForge AI] analyze file api failed:", error);
     const message = error instanceof Error && error.message ? error.message : friendlyErrors.fileUploadFailed;
     return NextResponse.json(
       {
+        success: false,
+        text: "",
+        summary: "文件处理过程中出现异常，未生成分析结果。",
+        status: "error",
         step: "done",
         progress: 100,
         message: `文件处理进入安全 fallback：${message}`,
@@ -145,7 +166,7 @@ export async function POST(request: Request) {
         },
         knowledgePoints: [],
         reviewTasks: [],
-        status: getAIServiceStatus()
+        aiStatus: getAIServiceStatus()
       },
       { status: 200 }
     );

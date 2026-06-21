@@ -5,6 +5,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { ProfileForm } from "@/components/profile/profile-form";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { getAIServiceStatus, getAIStatusLabel } from "@/lib/ai/provider";
 import type { UserProfileData } from "@/lib/user-profile/types";
 import { fileRepository } from "@/repositories/FileRepository";
@@ -17,11 +18,11 @@ import type { School, User, UserSchoolTarget } from "@/types";
 
 const fallbackUser: User = {
   id: "",
-  name: "MedForge 学员",
+  name: "未登录用户",
   email: "",
   role: "student",
-  targetExam: "医学考研",
-  currentStage: "V2 数据库驱动阶段",
+  targetExam: "",
+  currentStage: "",
   createdAt: new Date(0).toISOString(),
   updatedAt: new Date(0).toISOString()
 };
@@ -48,7 +49,11 @@ export async function ProfilePage() {
   let targetSchools: Array<UserSchoolTarget & { school?: School }> = [];
 
   try {
-    user = await userRepository.getOrCreateDemoUser();
+    const authUser = await getCurrentUser();
+    if (!authUser) throw new Error("当前未登录。");
+    const storedUser = await userRepository.getById(authUser.id);
+    if (!storedUser) throw new Error("当前登录用户不存在。");
+    user = storedUser;
     const [files, knowledgePoints, reviewTasks, schools, targets, storedProfile] = await Promise.all([
       fileRepository.listByUser(user.id),
       knowledgeRepository.listByUser(user.id),

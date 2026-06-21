@@ -18,6 +18,9 @@ type AIStatus = {
 };
 
 type AnalyzeFileResponse = {
+  success?: boolean;
+  status?: "uploaded" | "error";
+  aiStatus?: AIStatus;
   analysis?: AIAnalysisResult;
   fileResource?: FileResource;
   knowledgePoints?: KnowledgePoint[];
@@ -27,7 +30,6 @@ type AnalyzeFileResponse = {
     chapters: string[];
     textLength: number;
   };
-  status?: AIStatus;
   message?: string;
 };
 
@@ -93,7 +95,7 @@ export function FilesPage({
     const now = new Date().toISOString();
     const pendingFile: FileResource = {
       id,
-      userId: "demo-user",
+      userId: "",
       title: fileTitle(file.name),
       fileName: file.name,
       fileType: "上传文件",
@@ -121,14 +123,14 @@ export function FilesPage({
       });
       const data = (await response.json()) as AnalyzeFileResponse;
 
-      if (!response.ok || !data.analysis) {
+      if (!response.ok || !data.success || data.status !== "uploaded" || !data.analysis) {
         throw new Error(data.message || "文件分析失败。");
       }
 
       const knowledgePoints = data.knowledgePoints ?? [];
       const savedFileId = data.fileResource?.id ?? id;
       setGeneratedKnowledge((current) => ({ ...current, [savedFileId]: knowledgePoints }));
-      if (data.status) setServiceStatus(data.status);
+      if (data.aiStatus) setServiceStatus(data.aiStatus);
 
       setFiles((current) =>
         current.map((item) =>
@@ -145,7 +147,7 @@ export function FilesPage({
           )
       );
       setSelectedId(savedFileId);
-      setUploadMessage(`${data.status ? aiStatusLabel(data.status) : "AI 服务状态已更新"} · 已分析 ${data.parsedFile?.textLength ?? 0} 字文本`);
+      setUploadMessage(`${data.aiStatus ? aiStatusLabel(data.aiStatus) : "AI 服务状态已更新"} · 已分析 ${data.parsedFile?.textLength ?? 0} 字文本`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "文件分析失败。";
       setFiles((current) =>

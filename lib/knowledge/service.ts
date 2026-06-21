@@ -1,61 +1,69 @@
+import { assertDatabaseConfigured, prisma } from "@/lib/db/prisma";
+import { fromPrismaKnowledgePoint, toPrismaMasteryLevel } from "@/repositories/mappers";
+import { knowledgeRepository } from "@/repositories/KnowledgeRepository";
 import type { KnowledgePoint, MasteryLevel } from "@/types";
 
-let knowledgeStore: KnowledgePoint[] = [];
-
-export function createKnowledgePoint(input: Omit<KnowledgePoint, "id" | "createdAt" | "updatedAt">): KnowledgePoint {
-  const now = new Date().toISOString();
-  const knowledgePoint: KnowledgePoint = {
-    ...input,
-    id: `kp_${Date.now()}`,
-    createdAt: now,
-    updatedAt: now
-  };
-
-  knowledgeStore = [knowledgePoint, ...knowledgeStore];
-  return knowledgePoint;
+export async function createKnowledgePoint(
+  input: Omit<KnowledgePoint, "id" | "createdAt" | "updatedAt">
+): Promise<KnowledgePoint> {
+  const [created] = await knowledgeRepository.createMany([input]);
+  return created;
 }
 
-export function listKnowledgePoints(userId?: string): KnowledgePoint[] {
-  return userId ? knowledgeStore.filter((item) => item.userId === userId) : knowledgeStore;
+export function listKnowledgePoints(userId?: string): Promise<KnowledgePoint[]> {
+  return userId ? knowledgeRepository.listByUser(userId) : Promise.resolve([]);
 }
 
-export function updateMasteryLevel(id: string, masteryLevel: MasteryLevel): KnowledgePoint | null {
-  let updated: KnowledgePoint | null = null;
-  knowledgeStore = knowledgeStore.map((item) => {
-    if (item.id !== id) return item;
-    updated = { ...item, masteryLevel, updatedAt: new Date().toISOString() };
-    return updated;
+export async function updateMasteryLevel(
+  id: string,
+  masteryLevel: MasteryLevel,
+  userId?: string
+): Promise<KnowledgePoint | null> {
+  assertDatabaseConfigured();
+  if (!userId) return null;
+  const result = await prisma.knowledgePoint.updateMany({
+    where: { id, userId },
+    data: { masteryLevel: toPrismaMasteryLevel(masteryLevel) }
   });
-
-  return updated;
+  if (!result.count) return null;
+  const point = await prisma.knowledgePoint.findUnique({ where: { id } });
+  return point ? fromPrismaKnowledgePoint(point) : null;
 }
 
-export function linkKnowledgeToFile(id: string, fileResourceId: string): KnowledgePoint | null {
-  let updated: KnowledgePoint | null = null;
-  knowledgeStore = knowledgeStore.map((item) => {
-    if (item.id !== id) return item;
-    updated = { ...item, sourceFileId: fileResourceId, updatedAt: new Date().toISOString() };
-    return updated;
-  });
-
-  return updated;
+export async function linkKnowledgeToFile(
+  id: string,
+  fileResourceId: string,
+  userId?: string
+): Promise<KnowledgePoint | null> {
+  assertDatabaseConfigured();
+  if (!userId) return null;
+  const file = await prisma.fileResource.findFirst({ where: { id: fileResourceId, userId }, select: { id: true } });
+  if (!file) return null;
+  const result = await prisma.knowledgePoint.updateMany({ where: { id, userId }, data: { sourceFileId: file.id } });
+  if (!result.count) return null;
+  const point = await prisma.knowledgePoint.findUnique({ where: { id } });
+  return point ? fromPrismaKnowledgePoint(point) : null;
 }
 
-export function linkKnowledgeToQuestion(id: string, questionId: string): KnowledgePoint | null {
-  let updated: KnowledgePoint | null = null;
-  knowledgeStore = knowledgeStore.map((item) => {
-    if (item.id !== id) return item;
-    const relatedQuestionIds = Array.from(new Set([...item.relatedQuestionIds, questionId]));
-    updated = { ...item, relatedQuestionIds, updatedAt: new Date().toISOString() };
-    return updated;
+export async function linkKnowledgeToQuestion(
+  id: string,
+  questionId: string,
+  userId?: string
+): Promise<KnowledgePoint | null> {
+  assertDatabaseConfigured();
+  if (!userId) return null;
+  const point = await prisma.knowledgePoint.findFirst({ where: { id, userId } });
+  if (!point) return null;
+  const updated = await prisma.knowledgePoint.update({
+    where: { id },
+    data: { relatedQuestionIds: Array.from(new Set([...point.relatedQuestionIds, questionId])) }
   });
-
-  return updated;
+  return fromPrismaKnowledgePoint(updated);
 }
 
 export const vectorSearchOptions = {
-  pgvector: "后续可把知识点 embedding 写入 PostgreSQL pgvector。",
-  qdrant: "适合独立向量服务部署。",
-  pinecone: "适合 SaaS 化云向量检索。",
-  knowledgeGraph: "可扩展为知识点、题目、文件、错因之间的图谱关系。"
+  pgvector: "可将知识点 embedding 写入 PostgreSQL pgvector。",
+  qdrant: "可使用独立向量服务部署。",
+  pinecone: "可使用 SaaS 化云向量检索。",
+  knowledgeGraph: "知识点、题目、文件和错因通过数据库关系连接。"
 };

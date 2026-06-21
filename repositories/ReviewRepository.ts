@@ -71,11 +71,15 @@ export class ReviewRepository {
     return created;
   }
 
-  async completeTask(task: ReviewTask, result: MasteryLevel): Promise<{ completedTask: ReviewTask; nextTask: ReviewTask }> {
+  async completeTask(task: ReviewTask, result: MasteryLevel, userId?: string): Promise<{ completedTask: ReviewTask; nextTask: ReviewTask }> {
     assertDatabaseConfigured();
+    if (!userId || task.userId !== userId) throw new Error("无权更新其他用户的复习任务。");
+    const storedTask = await prisma.reviewTask.findFirst({ where: { id: task.id, userId } });
+    if (!storedTask) throw new Error("复习任务不存在或不属于当前用户。");
+    const trustedTask = fromPrismaReviewTask(storedTask);
 
     const completed = await prisma.reviewTask.update({
-      where: { id: task.id },
+      where: { id: trustedTask.id },
       data: {
         status: "COMPLETED",
         masteryLevel: toPrismaMasteryLevel(result)
@@ -83,11 +87,11 @@ export class ReviewRepository {
     });
 
     await prisma.knowledgePoint.update({
-      where: { id: task.knowledgePointId },
+      where: { id: trustedTask.knowledgePointId },
       data: { masteryLevel: toPrismaMasteryLevel(result) }
     });
 
-    const nextDraft = updateReviewAfterResult(task, result);
+    const nextDraft = updateReviewAfterResult(trustedTask, result);
     const next = await prisma.reviewTask.create({
       data: {
         id: nextDraft.id,

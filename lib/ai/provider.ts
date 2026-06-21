@@ -19,7 +19,7 @@ export interface AIServiceStatus {
 
 const defaultModel = "deepseek-chat";
 const maxPromptChars = 16000;
-const demoUserId = "demo-user";
+const unassignedUserId = "";
 
 const medicalSystemPrompt =
   "你是 MedForge AI 的医学学习助手，面向医学生和医学考研学生。回答必须使用简体中文，强调循证、学习路径、错因定位和安全边界；不要伪造权威题源或临床诊疗结论。";
@@ -122,7 +122,7 @@ function createKnowledgePoint(draft: unknown, index: number, fallbackText: strin
 
   return {
     id: `ai-kp-${Date.now()}-${index}`,
-    userId: demoUserId,
+    userId: unassignedUserId,
     title,
     subject: readString(record.subject, "医学综合"),
     tags,

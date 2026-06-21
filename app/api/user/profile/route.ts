@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { userProfileRepository } from "@/repositories/UserProfileRepository";
-import { userRepository } from "@/repositories/UserRepository";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const user = await userRepository.getOrCreateDemoUser();
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ profile: null, error: "请先登录" }, { status: 401 });
     const profile = await userProfileRepository.getOrCreateForUser(user.id);
     return NextResponse.json({ profile });
   } catch (error) {
@@ -19,7 +20,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const user = await userRepository.getOrCreateDemoUser();
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ profile: null, error: "请先登录" }, { status: 401 });
     const body = await request.json();
     const profile = await userProfileRepository.update(user.id, body);
     return NextResponse.json({ profile });

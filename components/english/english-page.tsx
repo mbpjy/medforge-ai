@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BookMarked, Languages, UploadCloud } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ const filters = [
 ];
 
 export function EnglishPage({ items = [] }: { items?: EnglishItem[] }) {
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "success" | "error">("idle");
   const [filter, setFilter] = useState("vocabulary");
   const filteredItems = useMemo(() => items.filter((item) => item.type === filter), [filter, items]);
   const progress = Math.round((items.filter((item) => item.masteryLevel === "mastered").length / Math.max(1, items.length)) * 100);
@@ -27,6 +29,31 @@ export function EnglishPage({ items = [] }: { items?: EnglishItem[] }) {
     `待巩固条目 ${weakCount} 个，建议结合原文语境复述。`
   ];
 
+  async function uploadEnglishFile(file?: File) {
+    if (!file) return;
+    setUploadStatus("uploading");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/ai/analyze-file", { method: "POST", body: formData });
+      const result = (await response.json()) as { success?: boolean; status?: string };
+      setUploadStatus(response.ok && result.success && result.status === "uploaded" ? "success" : "error");
+    } catch {
+      setUploadStatus("error");
+    } finally {
+      if (uploadInputRef.current) uploadInputRef.current.value = "";
+    }
+  }
+
+  const uploadLabel =
+    uploadStatus === "uploading"
+      ? "上传中"
+      : uploadStatus === "success"
+        ? "上传成功"
+        : uploadStatus === "error"
+          ? "上传失败"
+          : "上传英语资料";
+
   return (
     <div>
       <PageHeader
@@ -34,10 +61,19 @@ export function EnglishPage({ items = [] }: { items?: EnglishItem[] }) {
         title="词根词缀、病例句和错词复习"
         description="把专业词汇放回医学语境，围绕中英对照、长难句结构和记忆状态做专项训练。"
         action={
-          <Button variant="secondary">
-            <UploadCloud className="h-4 w-4" />
-            上传英语资料
-          </Button>
+          <>
+            <input
+              ref={uploadInputRef}
+              type="file"
+              className="hidden"
+              accept=".pdf,.doc,.docx,.txt,.ppt,.pptx,.xls,.xlsx"
+              onChange={(event) => void uploadEnglishFile(event.target.files?.[0])}
+            />
+            <Button variant="secondary" disabled={uploadStatus === "uploading"} onClick={() => uploadInputRef.current?.click()}>
+              <UploadCloud className="h-4 w-4" />
+              {uploadLabel}
+            </Button>
+          </>
         }
       />
 

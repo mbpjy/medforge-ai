@@ -1,4 +1,5 @@
 import { ReportsPage } from "@/components/reports/reports-page";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { aiOrchestrator } from "@/core/engine/ai-orchestrator";
 import { getAIServiceStatus } from "@/lib/ai/provider";
 import { buildLearningPath } from "@/lib/learning/path";
@@ -6,7 +7,6 @@ import { getUserLearningProfile } from "@/lib/learning/profile";
 import { knowledgeRepository } from "@/repositories/KnowledgeRepository";
 import { reportRepository } from "@/repositories/ReportRepository";
 import { reviewRepository } from "@/repositories/ReviewRepository";
-import { userRepository } from "@/repositories/UserRepository";
 import { userProfileRepository } from "@/repositories/UserProfileRepository";
 import type { KnowledgePoint, ReviewTask } from "@/types";
 
@@ -79,7 +79,8 @@ async function generatePersonalizedSuggestions(input: {
 
 export default async function Page() {
   try {
-    const user = await userRepository.getOrCreateDemoUser();
+    const user = await getCurrentUser();
+    if (!user) return <ReportsPage />;
     const [reports, learningProfile, knowledgePoints, reviewTasks, userProfile] = await Promise.all([
       reportRepository.buildLearningReports(user.id),
       getUserLearningProfile(user.id),

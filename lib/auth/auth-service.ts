@@ -1,16 +1,11 @@
-import { createHmac, randomBytes, timingSafeEqual, pbkdf2Sync } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from "node:crypto";
+import { assertDatabaseConfigured, prisma } from "@/lib/db/prisma";
 
-export type AuthRole = "student" | "admin";
-
-export interface AuthUser {
-  id: string;
-  email: string;
-  passwordHash: string;
-  role: AuthRole;
-}
+export type AuthRole = "student" | "teacher" | "admin";
 
 export interface PublicAuthUser {
   id: string;
+  name: string;
   email: string;
   role: AuthRole;
 }
@@ -18,17 +13,15 @@ export interface PublicAuthUser {
 export interface AuthSession {
   id: string;
   userId: string;
-  email: string;
-  role: AuthRole;
   token: string;
   createdAt: string;
   expiresAt: string;
 }
 
 export interface RegisterInput {
+  name: string;
   email: string;
   password: string;
-  role?: AuthRole;
 }
 
 export interface LoginInput {
@@ -43,15 +36,6 @@ export interface SessionValidationResult {
   reason?: string;
 }
 
-export interface AuthStore {
-  createUser(user: AuthUser): Promise<AuthUser>;
-  findUserByEmail(email: string): Promise<AuthUser | null>;
-  findUserById(id: string): Promise<AuthUser | null>;
-  saveSession(session: AuthSession): Promise<AuthSession>;
-  findSessionByToken(token: string): Promise<AuthSession | null>;
-  deleteSession(token: string): Promise<void>;
-}
-
 const passwordHashAlgorithm = "pbkdf2_sha256";
 const passwordHashIterations = 120000;
 const passwordHashBytes = 32;
@@ -62,196 +46,127 @@ function normalizeEmail(email: string) {
 }
 
 function assertValidEmail(email: string) {
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error("邮箱格式不正确。");
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("邮箱格式不正确。");
 }
 
 function assertValidPassword(password: string) {
-  if (password.length < 8) {
-    throw new Error("密码长度至少需要 8 位。");
-  }
+  if (password.length < 8) throw new Error("密码长度至少需要 8 位。");
 }
 
 function safeEqual(left: string, right: string) {
   const leftBuffer = Buffer.from(left);
   const rightBuffer = Buffer.from(right);
-
-  if (leftBuffer.length !== rightBuffer.length) return false;
-  return timingSafeEqual(leftBuffer, rightBuffer);
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-function getSessionSecret() {
-  return process.env.AUTH_SESSION_SECRET || process.env.NEXTAUTH_SECRET || "medforge-dev-session-secret";
+function tokenHash(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function toPublicUser(user: { id: string; name: string; email: string; role: string }): PublicAuthUser {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role === "ADMIN" ? "admin" : user.role === "TEACHER" ? "teacher" : "student"
+  };
 }
 
 export function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
   const hash = pbkdf2Sync(password, salt, passwordHashIterations, passwordHashBytes, "sha256").toString("hex");
-
   return `${passwordHashAlgorithm}$${passwordHashIterations}$${salt}$${hash}`;
 }
 
 export function verifyPassword(password: string, passwordHash: string) {
   const [algorithm, iterations, salt, storedHash] = passwordHash.split("$");
-
-  if (algorithm !== passwordHashAlgorithm || !iterations || !salt || !storedHash) {
-    return false;
-  }
-
-  const computedHash = pbkdf2Sync(password, salt, Number(iterations), passwordHashBytes, "sha256").toString("hex");
-  return safeEqual(computedHash, storedHash);
-}
-
-function signSessionPayload(payload: string) {
-  return createHmac("sha256", getSessionSecret()).update(payload).digest("hex");
-}
-
-function createSessionToken(sessionId: string, userId: string, expiresAt: string) {
-  const payload = `${sessionId}.${userId}.${new Date(expiresAt).getTime()}`;
-  const signature = signSessionPayload(payload);
-
-  return `${payload}.${signature}`;
-}
-
-function verifySessionTokenShape(token: string) {
-  const parts = token.split(".");
-  if (parts.length !== 4) return false;
-
-  const payload = parts.slice(0, 3).join(".");
-  const signature = parts[3];
-
-  return safeEqual(signSessionPayload(payload), signature);
-}
-
-function toPublicUser(user: AuthUser): PublicAuthUser {
-  return {
-    id: user.id,
-    email: user.email,
-    role: user.role
-  };
-}
-
-class InMemoryAuthStore implements AuthStore {
-  private readonly usersByEmail = new Map<string, AuthUser>();
-  private readonly usersById = new Map<string, AuthUser>();
-  private readonly sessionsByToken = new Map<string, AuthSession>();
-
-  async createUser(user: AuthUser) {
-    if (this.usersByEmail.has(user.email)) {
-      throw new Error("该邮箱已注册。");
-    }
-
-    this.usersByEmail.set(user.email, user);
-    this.usersById.set(user.id, user);
-    return user;
-  }
-
-  async findUserByEmail(email: string) {
-    return this.usersByEmail.get(normalizeEmail(email)) ?? null;
-  }
-
-  async findUserById(id: string) {
-    return this.usersById.get(id) ?? null;
-  }
-
-  async saveSession(session: AuthSession) {
-    this.sessionsByToken.set(session.token, session);
-    return session;
-  }
-
-  async findSessionByToken(token: string) {
-    return this.sessionsByToken.get(token) ?? null;
-  }
-
-  async deleteSession(token: string) {
-    this.sessionsByToken.delete(token);
-  }
+  if (algorithm !== passwordHashAlgorithm || !iterations || !salt || !storedHash) return false;
+  const computed = pbkdf2Sync(password, salt, Number(iterations), passwordHashBytes, "sha256").toString("hex");
+  return safeEqual(computed, storedHash);
 }
 
 export class AuthService {
-  constructor(private readonly store: AuthStore = new InMemoryAuthStore()) {}
-
   async register(input: RegisterInput): Promise<PublicAuthUser> {
+    assertDatabaseConfigured();
     const email = normalizeEmail(input.email);
+    const name = input.name.trim().slice(0, 80);
     assertValidEmail(email);
     assertValidPassword(input.password);
+    if (!name) throw new Error("姓名不能为空。");
 
-    const user: AuthUser = {
-      id: `auth_user_${randomBytes(12).toString("hex")}`,
-      email,
-      passwordHash: hashPassword(input.password),
-      role: input.role ?? "student"
-    };
-
-    return toPublicUser(await this.store.createUser(user));
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) throw new Error("该邮箱已注册。");
+    const user = await prisma.$transaction(async (transaction) => {
+      const created = await transaction.user.create({
+        data: { name, email, role: "STUDENT" }
+      });
+      await transaction.authCredential.create({
+        data: { userId: created.id, passwordHash: hashPassword(input.password) }
+      });
+      return created;
+    });
+    return toPublicUser(user);
   }
 
   async login(input: LoginInput): Promise<{ user: PublicAuthUser; session: AuthSession }> {
+    assertDatabaseConfigured();
     const email = normalizeEmail(input.email);
-    const user = await this.store.findUserByEmail(email);
-
-    if (!user || !verifyPassword(input.password, user.passwordHash)) {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) throw new Error("邮箱或密码错误。");
+    const credential = await prisma.authCredential.findUnique({ where: { userId: user.id } });
+    if (!credential || !verifyPassword(input.password, credential.passwordHash)) {
       throw new Error("邮箱或密码错误。");
     }
-
-    const session = await this.createSession(user);
-    return { user: toPublicUser(user), session };
+    return { user: toPublicUser(user), session: await this.createSession(user.id) };
   }
 
-  async createSession(user: AuthUser | PublicAuthUser, ttlMs = defaultSessionTtlMs): Promise<AuthSession> {
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
-    const sessionId = `auth_session_${randomBytes(12).toString("hex")}`;
-    const token = createSessionToken(sessionId, user.id, expiresAt);
-    const session: AuthSession = {
-      id: sessionId,
-      userId: user.id,
-      email: user.email,
-      role: user.role,
+  async createSession(userId: string, ttlMs = defaultSessionTtlMs): Promise<AuthSession> {
+    assertDatabaseConfigured();
+    const token = randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + ttlMs);
+    const session = await prisma.authSession.create({
+      data: { userId, tokenHash: tokenHash(token), expiresAt }
+    });
+    return {
+      id: session.id,
+      userId,
       token,
-      createdAt: now.toISOString(),
-      expiresAt
+      createdAt: session.createdAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString()
     };
-
-    return this.store.saveSession(session);
   }
 
   async validateSession(token: string): Promise<SessionValidationResult> {
-    if (!token || !verifySessionTokenShape(token)) {
-      return { valid: false, reason: "Session token 无效。" };
-    }
-
-    const session = await this.store.findSessionByToken(token);
-    if (!session) {
-      return { valid: false, reason: "Session 不存在或已过期。" };
-    }
-
-    if (new Date(session.expiresAt).getTime() <= Date.now()) {
-      await this.store.deleteSession(token);
+    assertDatabaseConfigured();
+    if (!token) return { valid: false, reason: "未登录。" };
+    const stored = await prisma.authSession.findUnique({ where: { tokenHash: tokenHash(token) } });
+    if (!stored) return { valid: false, reason: "Session 不存在。" };
+    if (stored.expiresAt.getTime() <= Date.now()) {
+      await prisma.authSession.delete({ where: { id: stored.id } });
       return { valid: false, reason: "Session 已过期。" };
     }
-
-    const user = await this.store.findUserById(session.userId);
-    if (!user) {
-      return { valid: false, reason: "用户不存在。" };
-    }
-
+    const user = await prisma.user.findUnique({ where: { id: stored.userId } });
+    if (!user) return { valid: false, reason: "用户不存在。" };
     return {
       valid: true,
       user: toPublicUser(user),
-      session
+      session: {
+        id: stored.id,
+        userId: stored.userId,
+        token,
+        createdAt: stored.createdAt.toISOString(),
+        expiresAt: stored.expiresAt.toISOString()
+      }
     };
   }
 
   async logout(token: string) {
-    await this.store.deleteSession(token);
+    assertDatabaseConfigured();
+    await prisma.authSession.deleteMany({ where: { tokenHash: tokenHash(token) } });
   }
 
   requireRole(user: PublicAuthUser, allowedRoles: AuthRole[]) {
-    if (!allowedRoles.includes(user.role)) {
-      throw new Error("当前用户没有权限执行该操作。");
-    }
+    if (!allowedRoles.includes(user.role)) throw new Error("当前用户没有权限执行该操作。");
   }
 }
 

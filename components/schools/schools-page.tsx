@@ -66,7 +66,7 @@ export function SchoolsPage({
       schools.filter((school) => {
         const regionMatch = region === "全部" || school.region === region;
         const specialtyMatch = specialty === "全部" || school.specialties.includes(specialty);
-        const keywordMatch = !keyword || school.name.includes(keyword) || school.tags.some((tag) => tag.includes(keyword));
+        const keywordMatch = !keyword || school.name.includes(keyword) || school.region.includes(keyword) || school.tags.some((tag) => tag.includes(keyword));
         return regionMatch && specialtyMatch && keywordMatch;
       }),
     [keyword, region, schools, specialty]

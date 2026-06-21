@@ -427,3 +427,29 @@ model ExamAnalyticsSnapshot {
 
   @@index([userId])
 }
+
+model AuthCredential {
+  userId       String   @id
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model AuthSession {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SchoolAdmissionProfile {
+  schoolId       String   @id
+  admissionScore Float?
+  ranking        Int?
+  scoreYear      Int?
+  updatedAt      DateTime @updatedAt
+}
